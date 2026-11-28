@@ -51,5 +51,8 @@ const map: TranslationStrings = {
   'map.offlineBasemap': 'Mapa sin conexión',
   'map.offlineShowStored': 'Mostrar mapa sin conexión',
   'map.templateClassic': 'Plantilla del mapa en 2D clásico',
+  'map.routeLens.label': 'De quién es la ruta dibujada',
+  'map.routeLens.everyone': 'Todos juntos',
+  'map.routeLens.following': 'Ruta de {name}',
 };
 export default map;

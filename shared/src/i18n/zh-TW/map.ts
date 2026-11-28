@@ -47,5 +47,8 @@ const map: TranslationStrings = {
   'map.offlineBasemap': '離線地圖',
   'map.offlineShowStored': '顯示離線地圖',
   'map.templateClassic': '地圖模板以經典 2D 顯示',
+  'map.routeLens.label': '顯示誰的路線',
+  'map.routeLens.everyone': '所有人一起',
+  'map.routeLens.following': '{name} 的路線',
 };
 export default map;

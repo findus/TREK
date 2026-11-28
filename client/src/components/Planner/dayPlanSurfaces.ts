@@ -19,3 +19,10 @@ export const DAY_HEAD_DROP = 'color-mix(in srgb, var(--accent) 9%, transparent)'
 export const LOCKED_ROW = 'color-mix(in srgb, var(--danger) 7%, transparent)';
 export const LOCK_OVERLAY = 'color-mix(in srgb, var(--danger) 62%, transparent)';
 export const LOCK_OVERLAY_HOVER = 'color-mix(in srgb, var(--danger) 42%, transparent)';
+
+/**
+ * What a row somebody else travels keeps of its strength (#2150). Faint enough to read
+ * as not yours at a glance, present enough to plan with: the day list is where the trip
+ * is planned for everyone, so nothing is hidden, only stepped back.
+ */
+export const OFF_PLAN_ROW = 0.3;

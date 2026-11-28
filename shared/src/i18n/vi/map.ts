@@ -51,5 +51,8 @@ const map: TranslationStrings = {
   'map.offlineBasemap': 'Bản đồ ngoại tuyến',
   'map.offlineShowStored': 'Hiện bản đồ ngoại tuyến',
   'map.templateClassic': 'Mẫu bản đồ ở chế độ 2D cổ điển',
+  'map.routeLens.label': 'Hiển thị lộ trình của ai',
+  'map.routeLens.everyone': 'Mọi người cùng nhau',
+  'map.routeLens.following': 'Lộ trình của {name}',
 };
 export default map;

@@ -50,5 +50,8 @@ const map: TranslationStrings = {
   'map.offlineBasemap': 'Võrguühenduseta kaart',
   'map.offlineShowStored': 'Näita võrguühenduseta kaarti',
   'map.templateClassic': 'Kaardimall klassikalises 2D-s',
+  'map.routeLens.label': 'Kelle marsruut on joonistatud',
+  'map.routeLens.everyone': 'Kõik koos',
+  'map.routeLens.following': '{name} marsruut',
 };
 export default map;

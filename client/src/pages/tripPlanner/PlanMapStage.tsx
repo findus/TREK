@@ -4,6 +4,8 @@ import { MapViewAuto as MapView } from '../../components/Map/MapViewAuto'
 import { MapCompassPill, type CompassMap } from '../../components/Map/MapCompassPill'
 import { TripRouteOverviewPill, TripRouteOverviewPanel, TRIP_OVERVIEW_INSET } from '../../components/Map/TripRouteOverview'
 import { PlaceNamesPill } from '../../components/Map/PlaceNamesPill'
+import { RouteLensControl } from '../../components/Map/RouteLens'
+import { withGhostRoutes } from '../../components/Map/ghostRoutes'
 import { DawarichTrailPill } from '../../components/Map/DawarichTrailPill'
 import PoiCategoryPill from '../../components/Map/PoiCategoryPill'
 import { TripListsPill } from '../../components/Collections/TripListsPill'
@@ -25,7 +27,7 @@ type PageState = ReturnType<typeof useTripPlannerPage>
 type StageTrip = Pick<Planner, 'tripId' | 'trip' | 'can' | 'days' | 'places' | 'reservations' | 'isMobile' | 'selectedDayId' | 'selectedPlaceId' | 'selectedPlace' | 'showDayDetail' | 'handleSelectDay'>
 type StageMap = Pick<Planner,
   | 'mapPlaces' | 'dayPlaces' | 'dayOrderMap' | 'mapTileUrl' | 'fitKey' | 'mapLocked' | 'toggleMapLocked' | 'mapFocusPoints'
-  | 'route' | 'routeWalking' | 'routeSegments' | 'routeVias' | 'transitRoutesShown'
+  | 'route' | 'routeWalking' | 'routeSegments' | 'routeVias' | 'transitRoutesShown' | 'ghostRoutes'
   | 'handleMarkerClick' | 'handleMapClick' | 'handleMapContextMenu' | 'handlePoiClick'
   | 'visibleConnections' | 'setMapTransportDetail' | 'openBookingDetail' | 'assistantMap'
 >
@@ -69,7 +71,7 @@ export function PlanMapStage({
   tripId, trip, can, days, places, reservations, isMobile,
   selectedDayId, selectedPlaceId, selectedPlace, showDayDetail, handleSelectDay,
   mapPlaces, dayPlaces, dayOrderMap, mapTileUrl, fitKey, mapLocked, toggleMapLocked, mapFocusPoints,
-  route, routeWalking, routeSegments, routeVias, transitRoutesShown,
+  route, routeWalking, routeSegments, routeVias, transitRoutesShown, ghostRoutes,
   handleMarkerClick, handleMapClick, handleMapContextMenu, handlePoiClick,
   visibleConnections, setMapTransportDetail, openBookingDetail, assistantMap,
   roadtripActive, roadtripMapPlaces, roadtripMapLines, roadtripLineColors, roadtripMapVias,
@@ -96,6 +98,14 @@ export function PlanMapStage({
   const onPoiClick = useCallback((poi: Poi) => {
     if (!claim(poi)) handlePoiClick(poi)
   }, [claim, handlePoiClick])
+  // Where everyone else goes while the map follows one person (#2150), beside the day's
+  // own line or the whole trip's. Never in the road trip, which plans one drive for the
+  // party and has no people in it.
+  const dayLines = withGhostRoutes(compared.route, compared.routeColors, compared.routeWalking, ghostRoutes)
+  // Only while the overview is on: off, there is no whole-trip route to lay them beside.
+  const overviewLines = overviewActive
+    ? withGhostRoutes(tripOverview.lines, tripOverview.lineColors, undefined, ghostRoutes)
+    : null
   return (
     <>
       <MapView
@@ -105,9 +115,9 @@ export function PlanMapStage({
         dawarichHiddenDates={dawarichHiddenDates}
         places={roadtripActive ? roadtripMapPlaces : compared.places}
         dayPlaces={dayPlaces}
-        route={roadtripActive ? roadtripMapLines : overviewActive ? tripOverview.lines : compared.route}
-        routeColors={roadtripActive ? roadtripLineColors : overviewActive ? tripOverview.lineColors : compared.routeColors}
-        routeWalking={roadtripActive || overviewActive ? undefined : compared.routeWalking}
+        route={roadtripActive ? roadtripMapLines : overviewActive ? (overviewLines?.route ?? null) : dayLines.route}
+        routeColors={roadtripActive ? roadtripLineColors : overviewActive ? (overviewLines?.colors ?? null) : dayLines.colors}
+        routeWalking={roadtripActive || overviewActive ? undefined : dayLines.walking}
         followSelection={!mapLocked || isMobile}
         onToggleFollow={isMobile ? undefined : toggleMapLocked}
         routeVias={roadtripActive ? roadtripMapVias : routeVias}
@@ -214,6 +224,9 @@ export function PlanMapStage({
           )}
           <TripListsPill lists={lists} t={t} />
           <PlaceNamesPill />
+          {/* Whose route is drawn (#2150). Only on a trip where somebody was given their
+              own part of it; the road trip plans its own drive and takes no lens. */}
+          {!roadtripActive && <RouteLensControl tripId={tripId} />}
           {/* Stays in road-trip mode, unlike the overview: the route that was
               actually driven is the thing you most want beside the planned
               one. It is drawn, never applied. Correcting the plan from the

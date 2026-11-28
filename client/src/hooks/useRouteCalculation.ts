@@ -8,12 +8,48 @@ import { calculateRouteWithRetries, type RouteProfileKey } from '../components/M
 import { buildDayRouteRuns, hotelBookendOf, TRANSPORT_TYPES, type DayRouteInputs } from '../components/Map/dayRoutePlan'
 import { dayViaLookup, foldViaLegs, threadVias, viaKeyOf, viasOnDayLeg } from '../utils/dayRouteVias'
 import { resolveLegMode } from '../components/Planner/legMode'
+import { useRouteLensView } from '../store/routeLensStore'
+import { planForPerson, staysForPerson } from '../utils/planScope'
 import type { RoadtripVia } from '@trek/shared'
 import type { TripStoreState } from '../store/tripStore'
-import type { RouteSegment, RouteResult, RouteVia, Accommodation } from '../types'
+import type { RouteSegment, RouteResult, RouteVia, Accommodation, AssignmentsMap, Reservation } from '../types'
 
 const NO_ACCOMMODATIONS: Accommodation[] = []
 const NO_VIAS: Record<number, RoadtripVia[]> = {}
+
+/**
+ * The plan the day is routed from. With the route lens on one person (#2150) that is the
+ * stops, bookings and stays THEY are on, in the order the day already holds them — a day
+ * where the party splits up and meets again is otherwise drawn as one drive nobody makes,
+ * and bookended by whichever of the night's rooms the stay picker happened to choose.
+ * Without a lens it is the whole party's plan, which is what the day has always routed.
+ */
+function lensedPlan(
+  assignments: AssignmentsMap,
+  reservations: Reservation[],
+  stays: Accommodation[],
+  lensUserId: number | null,
+): { assignments: AssignmentsMap; reservations: Reservation[]; stays: Accommodation[] } {
+  if (lensUserId == null) return { assignments, reservations, stays }
+  return {
+    ...planForPerson(assignments, reservations, lensUserId),
+    stays: staysForPerson(stays, reservations, lensUserId),
+  }
+}
+
+/**
+ * Who the trip's stays are booked for, as a key the day re-routes on: with a lens on, a
+ * traveller added to or taken off a hotel booking changes which room bookends the day.
+ * Empty without a lens, where the stays are everybody's and the key cannot change.
+ */
+function stayTravellerKey(reservations: readonly Reservation[], lensUserId: number | null): string {
+  if (lensUserId == null) return ''
+  return reservations
+    .filter(r => r.accommodation_id != null)
+    .map(r => `${r.accommodation_id}:${(r.travelers || []).map(t => t.user_id).sort((a, b) => a - b).join(',')}`)
+    .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))
+    .join('|')
+}
 
 /**
  * Manages route calculation state for a selected day. Extracts geo-coded waypoints from
@@ -52,6 +88,9 @@ export function useRouteCalculation(tripStore: Pick<TripStoreState, 'assignments
   // Recompute when the user flips km↔mi so leg distances (formatted at compute time)
   // refresh instead of showing stale cached text (#1300).
   const distanceUnit = useSettingsStore((s) => s.settings.distance_unit)
+  // The route lens (#2150): with a person picked, the day's drive is the one THEY make.
+  const { focus: lensUserId } = useRouteLensView(activeTripId)
+  const stayKey = useMemo(() => stayTravellerKey(reservationsForSignature, lensUserId), [reservationsForSignature, lensUserId])
   const viaKey = useMemo(() => viaKeyOf(viasByDay), [viasByDay])
 
   const updateRouteForDay = useCallback(async (dayId: number | null) => {
@@ -62,11 +101,12 @@ export function useRouteCalculation(tripStore: Pick<TripStoreState, 'assignments
     // updates or non-optimistic deletes always see the latest assignments.
     const state = useTripStore.getState()
     const allDays = state.days || []
+    const lensed = lensedPlan(state.assignments || {}, state.reservations || [], accommodations, lensUserId)
     const runsWithHotel = buildDayRouteRuns(dayId, {
       days: allDays,
-      assignments: Object.fromEntries(Object.entries(state.assignments || {}).map(([id, entries]) => [id, entries.filter(a => mirrorServiceStops || !isServiceStopType(a.place?.stop_type))])),
-      reservations: state.reservations || [],
-      accommodations,
+      assignments: Object.fromEntries(Object.entries(lensed.assignments).map(([id, entries]) => [id, entries.filter(a => mirrorServiceStops || !isServiceStopType(a.place?.stop_type))])),
+      reservations: lensed.reservations,
+      accommodations: lensed.stays,
       optimizeFromAccommodation,
       toursEnabled,
       places,
@@ -159,7 +199,7 @@ export function useRouteCalculation(tripStore: Pick<TripStoreState, 'assignments
       // Aborted (day changed) — newer call owns the state. Anything else: keep straight lines.
       if (!(err instanceof Error) || err.name !== 'AbortError') { setRouteSegments([]); setRouteVias([]) }
     }
-  }, [enabled, profile, accommodations, optimizeFromAccommodation, distanceUnit, selectedDayDefaultMode, mirrorServiceStops, toursEnabled, places, viasByDay, tourStageStops])
+  }, [enabled, profile, accommodations, optimizeFromAccommodation, distanceUnit, selectedDayDefaultMode, mirrorServiceStops, toursEnabled, places, viasByDay, tourStageStops, lensUserId])
 
   // Stable signature for transport reservations on the selected day — changes when a transport
   // is added, removed, or repositioned, ensuring route recalc fires even on transport-only reorders.
@@ -171,11 +211,15 @@ export function useRouteCalculation(tripStore: Pick<TripStoreState, 'assignments
         const pos = r.day_positions?.[selectedDayId] ?? r.day_positions?.[String(selectedDayId)] ?? r.day_plan_position
         // Include endpoints so adding/moving a departure/arrival location re-routes.
         const eps = (r.endpoints || []).map(e => `${e.role}@${e.lat ?? ''},${e.lng ?? ''}`).join(';')
-        return `${r.id}:${r.day_id ?? ''}:${r.end_day_id ?? ''}:${r.reservation_time ?? ''}:${pos ?? ''}:${eps}`
+        // Who the booking is for, only while a lens is on: it decides then whether the
+        // booking is on the drawn route at all, so a traveller added or taken off has to
+        // re-route. Off, it changes nothing about the line and stays out of the key.
+        const people = lensUserId == null ? '' : (r.travelers || []).map(tv => tv.user_id).sort((a, b) => a - b).join(',')
+        return `${r.id}:${r.day_id ?? ''}:${r.end_day_id ?? ''}:${r.reservation_time ?? ''}:${pos ?? ''}:${eps}:${people}`
       })
       .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))
       .join('|')
-  }, [reservationsForSignature, selectedDayId])
+  }, [reservationsForSignature, selectedDayId, lensUserId])
 
   // Recalculate when assignments or transport positions for the SELECTED day change
   const selectedDayAssignments = selectedDayId ? tripStore.assignments?.[String(selectedDayId)] : null
@@ -183,7 +227,7 @@ export function useRouteCalculation(tripStore: Pick<TripStoreState, 'assignments
     if (!selectedDayId) { setRoute(null); setRouteWalking([]); setRouteSegments([]); setRouteVias([]); return }
     updateRouteForDay(selectedDayId)
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedDayId, selectedDayAssignments, transportSignature, enabled, profile, accommodations, optimizeFromAccommodation, distanceUnit, selectedDayDefaultMode, mirrorServiceStops, toursEnabled, places, viaKey, tourStageStops])
+  }, [selectedDayId, selectedDayAssignments, transportSignature, enabled, profile, accommodations, optimizeFromAccommodation, distanceUnit, selectedDayDefaultMode, mirrorServiceStops, toursEnabled, places, viaKey, tourStageStops, lensUserId, stayKey])
 
   return { route, routeWalking, routeSegments, routeVias, routeInfo, setRoute, setRouteInfo, updateRouteForDay }
 }

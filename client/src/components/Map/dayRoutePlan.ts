@@ -31,6 +31,28 @@ export function hotelBookendOf(from: DayRoutePoint, to: DayRoutePoint): 'morning
   return undefined
 }
 
+/**
+ * Whether anybody sleeps in both rooms, which is what makes a transfer a transfer.
+ *
+ * A stay names no people of its own; the booking that wrote it does, and points back at
+ * it with `accommodation_id`. Two people who spend the night in different places have not
+ * driven from one room to the other, so the day's "checked out of one, into the other"
+ * line is a road nobody travelled (#2150): one traveller's hotel joined to another's
+ * home, hundreds of kilometres of it, on a day neither of them moved between the two.
+ *
+ * A stay nobody booked, or a booking that names nobody, is everybody's — which is every
+ * trip that has not split its lodging, so the line goes on being drawn where it was.
+ */
+function sleepInBoth(morning: Accommodation, evening: Accommodation, reservations: Reservation[]): boolean {
+  const sleepers = (stay: Accommodation): number[] => {
+    const booking = reservations.find(r => r.accommodation_id != null && Number(r.accommodation_id) === stay.id)
+    return (booking?.travelers ?? []).map(t => t.user_id)
+  }
+  const inMorning = sleepers(morning)
+  const inEvening = sleepers(evening)
+  return !inMorning.length || !inEvening.length || inMorning.some(id => inEvening.includes(id))
+}
+
 /** Everything the plan depends on, passed in rather than read from the store, so the
  *  builder stays pure and one caller can run it over every day of a trip at once. */
 export interface DayRouteInputs {
@@ -231,7 +253,8 @@ export function buildDayRouteRuns(dayId: number, input: DayRouteInputs): DayRout
   if (runsWithHotel.length === 0 && drawMorning && drawEvening && !dayHasCarrierBooking) {
     const m = hotelPt(bookends?.morning, 'morning')
     const e = hotelPt(bookends?.evening, 'evening')
-    if (m && e && (m.lat !== e.lat || m.lng !== e.lng)) runsWithHotel.push([m, e])
+    const transferred = bookends?.morning && bookends?.evening && sleepInBoth(bookends.morning, bookends.evening, allReservations)
+    if (m && e && transferred && (m.lat !== e.lat || m.lng !== e.lng)) runsWithHotel.push([m, e])
   }
 
   return runsWithHotel

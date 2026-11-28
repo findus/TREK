@@ -48,5 +48,8 @@ const map: TranslationStrings = {
   'map.offlineBasemap': 'แผนที่ออฟไลน์',
   'map.offlineShowStored': 'แสดงแผนที่ออฟไลน์',
   'map.templateClassic': 'แม่แบบแผนที่แบบ 2D คลาสสิก',
+  'map.routeLens.label': 'แสดงเส้นทางของใคร',
+  'map.routeLens.everyone': 'ทุกคนรวมกัน',
+  'map.routeLens.following': 'เส้นทางของ {name}',
 };
 export default map;

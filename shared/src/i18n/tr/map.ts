@@ -51,5 +51,8 @@ const map: TranslationStrings = {
   'map.offlineBasemap': 'Çevrimdışı harita',
   'map.offlineShowStored': 'Çevrimdışı haritayı göster',
   'map.templateClassic': 'Klasik 2D harita şablonu',
+  'map.routeLens.label': 'Kimin güzergâhı çiziliyor',
+  'map.routeLens.everyone': 'Herkes birlikte',
+  'map.routeLens.following': '{name} güzergâhı',
 };
 export default map;

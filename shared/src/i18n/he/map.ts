@@ -52,6 +52,9 @@ const map: TranslationStrings = {
   'map.offlineBasemap': 'מפה לא מקוונת',
   'map.offlineShowStored': 'הצגת מפה לא מקוונת',
   'map.templateClassic': 'תבנית המפה בתצוגת 2D קלאסית',
+  'map.routeLens.label': 'המסלול של מי מוצג',
+  'map.routeLens.everyone': 'כולם יחד',
+  'map.routeLens.following': 'המסלול של {name}',
 };
 
 export default map;

@@ -545,7 +545,6 @@
   "src/components/PDF/TripPDF.map.test.ts",
   "src/components/PDF/TripPDF.test.ts",
   "src/components/PDF/TripPDF.tsx",
-  "src/components/PDF/pdfScope.test.ts",
   "src/components/PDF/pdfScope.ts",
   "src/components/PDF/tripMapImage.test.ts",
   "src/components/PDF/tripMapImage.ts",

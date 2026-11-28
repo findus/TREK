@@ -4,6 +4,7 @@ import { projectDayItinerary, tourStageStopsByPlace } from './dayTourProjection'
 import { resolveLegMode } from '../Planner/legMode'
 import { planTripRoute, assembleTripRoute, emptyAnswers, summariseTripRoute } from './tripRouteGeometry'
 import { buildAssignment, buildDay, buildPlace, buildReservation } from '../../../tests/helpers/factories'
+import { planForPerson, staysForPerson } from '../../utils/planScope'
 import type { Accommodation, AssignmentsMap, Day, Reservation } from '../../types'
 
 const at = (lat: number, lng: number, order: number, extra: Record<string, unknown> = {}) =>
@@ -590,5 +591,91 @@ describe('Imported track places', () => {
     const places = [buildPlace({ id: 1 }), trackPlace(2, track), buildPlace({ id: 3 })]
     const plan = planTripRoute({ ...inputs({ assignments: { '1': list } }), places }, 'driving')
     expect(plan[0].tourLines).toEqual([[points.S, points.M, points.E]])
+  })
+})
+
+/**
+ * FE-MAP-LENS-001 to FE-MAP-LENS-004 (#2150): the day the party splits up on, which is
+ * the case the route lens exists for. The builder is not told about people at all — the
+ * lens hands it the plan one person travels and it routes that plan the way it routes
+ * any other. These two cases are the before and after of the same stored day.
+ */
+describe('A day the party splits up on', () => {
+  const anna = [{ user_id: 7, username: 'anna' }]
+  const bo = [{ user_id: 8, username: 'bo' }]
+  // Anna and Bo each start in a city of their own; they meet at a third stop, which names
+  // nobody and is therefore on both plans, and drive on to a fourth together.
+  const day: AssignmentsMap = {
+    '1': [
+      at(50.94, 6.96, 0, { participants: anna }),
+      at(48.14, 11.58, 1, { participants: bo }),
+      at(49.45, 11.08, 2),
+      at(48.78, 9.18, 3),
+    ],
+  }
+
+  it('FE-MAP-LENS-001: drives one line through everybody without a lens, as it always has', () => {
+    const runs = buildDayRouteRuns(1, inputs({ assignments: day }))
+    expect(runs).toHaveLength(1)
+    // Anna's start → Bo's start → the meeting point → the last stop: the drive between
+    // the two starts is the stretch nobody makes, and it is drawn because the day is one
+    // shared sequence.
+    expect(runs[0].map(p => p.lat)).toEqual([50.94, 48.14, 49.45, 48.78])
+  })
+
+  it('FE-MAP-LENS-002: drives each person from their own start once the lens is on them', () => {
+    const forAnna = buildDayRouteRuns(1, inputs({ assignments: planForPerson(day, [], 7).assignments }))
+    expect(forAnna.map(run => run.map(p => p.lat))).toEqual([[50.94, 49.45, 48.78]])
+    const forBo = buildDayRouteRuns(1, inputs({ assignments: planForPerson(day, [], 8).assignments }))
+    expect(forBo.map(run => run.map(p => p.lat))).toEqual([[48.14, 49.45, 48.78]])
+  })
+
+  it('FE-MAP-LENS-003: bookends each person with the room their own booking names', () => {
+    // Two rooms for the same night, one each. The stay itself names nobody — the booking
+    // that wrote it does, and points at it with accommodation_id, so that is where the
+    // lens reads who sleeps where from.
+    const stay = (id: number, lat: number) =>
+      ({ id, trip_id: 1, place_lat: lat, place_lng: 2.30, start_day_id: 1, end_day_id: 1 }) as unknown as Accommodation
+    const stays = [stay(1, 48.90), stay(2, 48.70)]
+    const bookings = [
+      { accommodation_id: 1, travelers: [{ user_id: 7, username: 'anna' }] },
+      { accommodation_id: 2, travelers: [{ user_id: 8, username: 'bo' }] },
+    ]
+    const shared: AssignmentsMap = { '1': [at(48.80, 2.40, 0), at(48.82, 2.42, 1)] }
+    const lats = (accommodations: Accommodation[]) =>
+      buildDayRouteRuns(1, inputs({ assignments: shared, accommodations, optimizeFromAccommodation: true }))
+        .map(run => run.map(p => p.lat))
+
+    // Each bookend leg is its own run, so the room shows as the first and the last point
+    // of the day. Without a lens the stay picker takes one of the two rooms for the whole
+    // party: whoever did not book it is driven out of and back to a bed that is not theirs.
+    expect(lats(stays)).toEqual([[48.90, 48.80], [48.80, 48.82], [48.82, 48.90]])
+    expect(lats(staysForPerson(stays, bookings, 7))).toEqual([[48.90, 48.80], [48.80, 48.82], [48.82, 48.90]])
+    expect(lats(staysForPerson(stays, bookings, 8))).toEqual([[48.70, 48.80], [48.80, 48.82], [48.82, 48.70]])
+  })
+
+  it('FE-MAP-LENS-004: no transfer between two rooms nobody sleeps in both of (#2150)', () => {
+    // One traveller is still in their hotel while the other checks into a room 900 km
+    // away, on a day with no stops. The transfer rule paired the two rooms and drew the
+    // drive between them — a road neither of them travelled, and it showed on the party
+    // route whether or not a lens was picked.
+    const oneRoom = { id: 1, trip_id: 1, place_lat: 57.7058, place_lng: 11.9588, start_day_id: 1, end_day_id: 3 } as unknown as Accommodation
+    const otherRoom = { id: 2, trip_id: 1, place_lat: 52.2646, place_lng: 10.5236, start_day_id: 2, end_day_id: 3 } as unknown as Accommodation
+    const days = [buildDay({ id: 1, day_number: 1 }), buildDay({ id: 2, day_number: 2 }), buildDay({ id: 3, day_number: 3 })]
+    const transferDay = (reservations: Reservation[]) => buildDayRouteRuns(2, inputs({
+      days, reservations, accommodations: [oneRoom, otherRoom], optimizeFromAccommodation: true,
+    }))
+
+    const apart = [
+      { id: 12, type: 'hotel', accommodation_id: 1, travelers: [{ user_id: 3, username: 'bob' }] },
+      { id: 14, type: 'hotel', accommodation_id: 2, travelers: [{ user_id: 1, username: 'alice' }] },
+    ] as unknown as Reservation[]
+    expect(transferDay(apart)).toEqual([])
+
+    // The same two rooms booked for the same traveller IS a transfer, and still drawn.
+    const together = apart.map(r => ({ ...r, travelers: [{ user_id: 1, username: 'alice' }] })) as Reservation[]
+    expect(transferDay(together).map(run => run.map(p => p.lat))).toEqual([[57.7058, 52.2646]])
+    // So is a stay nobody booked, which is every trip that never split its lodging.
+    expect(transferDay([]).map(run => run.map(p => p.lat))).toEqual([[57.7058, 52.2646]])
   })
 })

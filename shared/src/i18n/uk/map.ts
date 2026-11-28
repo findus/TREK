@@ -55,5 +55,8 @@ const map: TranslationStrings = {
   'map.offlineBasemap': 'Офлайн-карта',
   'map.offlineShowStored': 'Показати офлайн-карту',
   'map.templateClassic': 'Шаблон карти в класичному 2D',
+  'map.routeLens.label': 'Чий маршрут показано',
+  'map.routeLens.everyone': 'Усі разом',
+  'map.routeLens.following': 'Маршрут {name}',
 };
 export default map;

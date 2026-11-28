@@ -8,6 +8,8 @@ import { cleanEndpointName } from './reservationName'
 import { useSettingsStore } from '../../store/settingsStore'
 import { hopIsVisible, labelFloorPx } from '../../utils/reservationRoutes'
 import { TRANSPORT_COLOR, TRANSPORT_META, transportHop, type TransportHop, type TransportType } from './transportHops'
+import { GHOST_BOOKING_DIM } from './ghostRoutes'
+import { useGhostBookingIds } from './useGhostRoutes'
 import type { Reservation } from '../../types'
 import { frameLine } from '../../utils/lngFrame'
 import { useLngFrame } from './lngFrameContext'
@@ -75,6 +77,9 @@ interface Props {
 }
 
 export default function ReservationOverlay({ reservations, showConnections, onEndpointClick, roadRoutes, aircraftOf }: Props) {
+  // Whose journeys are drawn faint, read here rather than handed down: it is the same
+  // question on both renderers and belongs to the overlay, not to the map around it.
+  const ghostIds = useGhostBookingIds()
   useEndpointPane()
   const map = useMap()
   const [zoom, setZoom] = useState(() => map.getZoom())
@@ -127,20 +132,22 @@ export default function ReservationOverlay({ reservations, showConnections, onEn
     <>
       {aircraft}
       {visibleItems.map(item => {
+        // Somebody else's journey (#2150): the same drawing, a third of the strength.
+        const dim = ghostIds?.includes(item.res.id) ? GHOST_BOOKING_DIM : 1
         if (item.transitSegs.length > 0) {
           return item.transitSegs.map((seg, segIdx) => (
             <Fragment key={`transit-${item.res.id}-${segIdx}`}>
               {!seg.walk && (
                 <Polyline
                   positions={seg.coords}
-                  pathOptions={{ color: '#ffffff', weight: 6, opacity: 0.85, lineCap: 'round', lineJoin: 'round' }}
+                  pathOptions={{ color: '#ffffff', weight: 6, opacity: 0.85 * dim, lineCap: 'round', lineJoin: 'round' }}
                 />
               )}
               <Polyline
                 positions={seg.coords}
                 pathOptions={seg.walk
-                  ? { color: '#64748b', weight: 3, opacity: 0.8, dashArray: '1, 7', lineCap: 'round' }
-                  : { color: seg.color || TRANSPORT_COLOR, weight: 3.5, opacity: 0.95, lineCap: 'round', lineJoin: 'round' }}
+                  ? { color: '#64748b', weight: 3, opacity: 0.8 * dim, dashArray: '1, 7', lineCap: 'round' }
+                  : { color: seg.color || TRANSPORT_COLOR, weight: 3.5, opacity: 0.95 * dim, lineCap: 'round', lineJoin: 'round' }}
               />
             </Fragment>
           ))
@@ -153,7 +160,7 @@ export default function ReservationOverlay({ reservations, showConnections, onEn
             pathOptions={{
               color: TRANSPORT_COLOR,
               weight: 2.5,
-              opacity: item.res.status === 'confirmed' ? 0.75 : 0.55,
+              opacity: (item.res.status === 'confirmed' ? 0.75 : 0.55) * dim,
               dashArray: item.res.status === 'confirmed' ? undefined : '6, 6',
             }}
           />
@@ -165,6 +172,8 @@ export default function ReservationOverlay({ reservations, showConnections, onEn
           key={`wp-${item.res.id}-${wi}`}
           position={[wp.lat, wp.lng]}
           icon={endpointIcon(item.type, showEndpointLabels && labelVisibleIds.has(item.res.id) ? (wp.code || cleanEndpointName(wp.name)) : null)}
+          // The badge fades with its line, so a ghosted journey dims as one thing.
+          opacity={ghostIds?.includes(item.res.id) ? GHOST_BOOKING_DIM : 1}
           pane={ENDPOINT_PANE}
           zIndexOffset={1000}
           eventHandlers={{ click: () => onEndpointClick?.(item.res.id) }}

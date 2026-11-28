@@ -15,8 +15,6 @@ import { WalkLateLine } from '../Tours/walk/WalkTransitNote'
 import { TourOverrunLine } from '../Tours/TourDayTimeParts'
 import { dayItemOverrun } from '../Tours/tourDayTime'
 import { optimizeRoute, generateGoogleMapsUrl, generateCoMapsUrl } from '../Map/RouteCalculator'
-import { dayViaLookup, type ViasByDay } from '../../utils/dayRouteVias'
-import { routeLeg, type LegEnd } from '../Map/dayRouteLeg'
 import GoogleMapsIcon from '../shared/GoogleMapsIcon'
 import PlaceAvatar from '../shared/PlaceAvatar'
 import ConfirmDialog from '../shared/ConfirmDialog'
@@ -46,14 +44,13 @@ import { TypeTile } from './bookings/bookingParts'
 import { typeInfo } from './bookings/bookingsModel'
 import { transportSubtitle } from './transportDetailModel'
 import { dayHeadStays } from './dayHeadStays'
-import { getAccommodationAnchors, getDayBookendHotels, shouldDrawMorningLeg, shouldDrawEveningLeg, type CarrierEdge } from '../../utils/dayOrder'
+import { getAccommodationAnchors, getDayBookendHotels } from '../../utils/dayOrder'
 import {
-  TRANSPORT_TYPES, parseTimeToMinutes, getSpanPhase, hidesOnMiddleDay, getDisplayTimeForDay, getTransportRouteEndpoints,
+  TRANSPORT_TYPES, parseTimeToMinutes, getSpanPhase, hidesOnMiddleDay, getDisplayTimeForDay,
   getTransportForDay as _getTransportForDay, getMergedItems as _getMergedItems, isCarrierTransport,
   getAssignmentReservations, timedSlot, storedRideSlot, seatTimedDrop, stopDayIds, chronoKeyOf, hasCarrierEndpointOnDay,
   type MergedItem,
 } from '../../utils/dayMerge'
-import { withinDriveRange } from '@trek/shared/roadtrip'
 import { formatDate, formatTime, formatMoneySum, splitReservationDateTime } from '../../utils/formatters'
 import { dayHeadingParts, headingFit } from '../../utils/dayLabel'
 import { pendingStayIds } from '../../utils/pendingStays'
@@ -68,11 +65,15 @@ import { dayBodyStyle, noteSurface } from './noteSurface'
 import { findTodayDayId } from './today'
 import { markdownLinkComponents } from '../shared/markdownLink'
 import { RouteConnector, HotelRouteConnector } from './DayPlanSidebarRouteConnector'
-import { resolveLegMode } from './legMode'
+
+import { useDayPlanLegs } from './useDayPlanLegs'
+import type { ViasByDay } from '../../utils/dayRouteVias'
+import { useRouteLensView } from '../../store/routeLensStore'
+import { isOnPlanOf } from '../../utils/planScope'
 import { transitOnlyMenuItems, useLegModeActions } from './useLegModeActions'
 import { dayExportStops, fillAroundLocked } from './dayRoute'
-import { projectDayItinerary, projectedById, type TourStageStops } from '../Map/dayTourProjection'
-import type { DayRoutePoint } from '../Map/dayRoutePlan'
+import { projectDayItinerary, type TourStageStops } from '../Map/dayTourProjection'
+
 import { usePluginDaySchedule, usePluginDayTints, dayTintBackground, dayTinted, PluginDayScheduleRow, formatScheduleMinutes } from '../Plugins/PluginDaySchedule'
 import { MobileAddPlaceButton } from './DayPlanSidebarMobileAddPlaceButton'
 import { DayPlanSidebarToolbar } from './DayPlanSidebarToolbar'
@@ -89,7 +90,7 @@ import type { TourPlannedTimes } from '../Tours/tourPresentation'
 import type { TourListItem } from '@trek/shared'
 import { TourDayRowAvatar } from '../Tours/TourDayRowFacts'
 import { DayPlanPlaceSubline } from './DayPlanPlaceSubline'
-import { DAY_HEAD_DROP, DAY_HEAD_HOVER, DAY_HEAD_SELECTED, LOCK_OVERLAY, LOCK_OVERLAY_HOVER, LOCKED_ROW, ROUTE_TOOL, ROW_ROUND } from './dayPlanSurfaces'
+import { DAY_HEAD_DROP, DAY_HEAD_HOVER, DAY_HEAD_SELECTED, LOCK_OVERLAY, LOCK_OVERLAY_HOVER, LOCKED_ROW, OFF_PLAN_ROW, ROUTE_TOOL, ROW_ROUND } from './dayPlanSurfaces'
 import { PlanFlightLiveLine } from './flightLive/FlightLiveStrip'
 
 export interface DayPlanSidebarProps {
@@ -220,6 +221,12 @@ function useDayPlanSidebar(props: DayPlanSidebarProps) {
   const { t, locale } = useTranslation()
   const mirrorServiceStops = useRoadtripSettings(s => s.roadtrip_service_stops_in_days !== false)
   const toursEnabled = useTripAddonEnabled(tripId, 'tours')
+  // Whose plan the day is read as (#2150): a row somebody else travels stays on the list,
+  // where the day is planned for everyone, but is no part of this person's own journey.
+  const { focus: lensUserId } = useRouteLensView(tripId)
+  type RowPeople = { participants?: { user_id: number }[]; travelers?: { user_id: number }[] }
+  const onMyPlan = useCallback(
+    (row: RowPeople) => isOnPlanOf(row.participants ?? row.travelers, lensUserId), [lensUserId])
   const tripActions = useRef(useTripStore.getState()).current
 
   const { noteUi, setNoteUi, noteInputRef, dayNotes, openAddNote: _openAddNote, openEditNote: _openEditNote, cancelNote, saveNote, deleteNote: _deleteNote, moveNote: _moveNote } = useDayNotes(tripId)
@@ -232,14 +239,6 @@ function useDayPlanSidebar(props: DayPlanSidebarProps) {
     return new Set<number>(days.map(d => d.id))
   })
   useEffect(() => { onExpandedDaysChange?.(expandedDays) }, [expandedDays])
-  // Per-segment legs keyed by day id, then by the start place's assignment id (or the
-  // transport's reservation id). Nested per day so several Route-toggled mobile days
-  // can't collide in one flat map — assignment ids and reservation ids come from
-  // independent sequences and would overwrite each other across days (#1374).
-  const [routeLegs, setRouteLegs] = useState<Record<number, Record<number, RouteSegment>>>({})
-  // Hotel bookend legs keyed by day id. Desktop keys only the selected day; mobile
-  // keys every day whose Route toggle is on, so each shows its own bookends (#1374).
-  const [hotelLegs, setHotelLegs] = useState<Record<number, { top?: { seg: RouteSegment; name: string; targetId?: number }; bottom?: { seg: RouteSegment; name: string; targetId?: number } }>>({})
   // Mobile only: days the user tapped "Route" on. Their leg distances show inline in
   // the expanded day, so seeing distances doesn't require selecting the day (which
   // closes the mobile sheet) — #1374.
@@ -248,7 +247,6 @@ function useDayPlanSidebar(props: DayPlanSidebarProps) {
   // Recompute the hotel/route legs when the user flips km↔mi so the connector
   // distances refresh instead of showing stale cached text (#1300).
   const distanceUnit = useSettingsStore(s => s.settings.distance_unit)
-  const legsAbortRef = useRef<AbortController | null>(null)
   const [lockedIds, setLockedIds] = useState(new Set())
   const [transportDetail, setTransportDetail] = useState(null)
   const [transportPosVersion, setTransportPosVersion] = useState(0)
@@ -569,242 +567,11 @@ function useDayPlanSidebar(props: DayPlanSidebarProps) {
       : (routeShown && selectedDayId ? [selectedDayId] : [])
   ), [showRouteToolsWhenExpanded, expandedRouteDayIds, expandedDays, days, routeShown, selectedDayId])
   const routeDayKey = routeDayIds.join(',')
-
-  // Per-segment travel times shown as connectors between a day's located stops.
-  // Groups located places into runs (split at transports), one cached OSRM call per
-  // run keyed by the start place's assignment id, plus the hotel bookend legs. Shares
-  // RouteCalculator's cache with the map. Runs for every day in routeDayIds — one
-  // selected day on desktop, each Route-toggled day on mobile (#1374).
-  useEffect(() => {
-    if (legsAbortRef.current) legsAbortRef.current.abort()
-    if (routeDayIds.length === 0) { setRouteLegs({}); setHotelLegs({}); return }
-
-    const hotelName = (a: Accommodation) => (a as any).place_name || (a as any).reservation_title || ''
-
-    // Pure per-day plan: the drive runs (each ≥2 waypoints) and which hotel bookend
-    // legs to draw. Side-effect free, so the async loop below only does OSRM I/O.
-    const planDay = (dayId: number) => {
-      const merged = mergedItemsMap[dayId] || []
-      const projected = projectedById(assignments[String(dayId)] || [], toursEnabled, places, props.tourStageStops)
-      // Each run point carries the ORIGIN assignment's per-segment travel mode
-      // (#1281): the leg from this point to the next is routed with `mode` (null =
-      // inherit the day default). Transport endpoints carry no mode → day default.
-      const runs: (DayRoutePoint & { id: number })[][] = []
-      let cur: (DayRoutePoint & { id: number })[] = []
-      // A run is only a real drive when it holds an actual place. Two back-to-back
-      // transports (e.g. two flights on one day) would otherwise pair the first's
-      // arrival with the second's departure into a phantom airport→airport leg — the
-      // flight, not a drive — and surface it as a bogus connector distance (#1394).
-      let curHasPlace = false
-      for (const it of merged) {
-        if (it.type === 'place' && it.data.route_excluded) continue
-        const tour = it.type === 'place' ? projected.get(it.data.id) : undefined
-        if (tour?.kind === 'tour') {
-          if (tour.start) {
-            const prev = cur[cur.length - 1]
-            if (prev && !prev.isPlace && !withinDriveRange(prev, tour.start)) {
-              if (cur.length >= 2 && curHasPlace) runs.push(cur)
-              cur = []
-              curHasPlace = false
-            }
-            cur.push({ id: it.data.id, ...tour.start, isPlace: true, incoming_leg_transport_mode: it.data.incoming_leg_transport_mode ?? null })
-            curHasPlace = true
-          }
-          if (cur.length >= 2 && curHasPlace) runs.push(cur)
-          cur = tour.end ? [{ id: it.data.id, ...tour.end, isPlace: true, leg_transport_mode: it.data.leg_transport_mode ?? null }] : []
-          curHasPlace = !!tour.end
-          continue
-        }
-        if (it.type === 'place' && it.data.place?.lat && it.data.place?.lng) {
-          // Mirror of the guard below: the open run may hold nothing but a far-away
-          // arrival endpoint, which is no more drivable in this direction (#2133).
-          const prev = cur[cur.length - 1]
-          if (prev && !prev.isPlace && !withinDriveRange(prev, { lat: it.data.place.lat, lng: it.data.place.lng })) {
-            if (cur.length >= 2 && curHasPlace) runs.push(cur)
-            cur = []
-            curHasPlace = false
-          }
-          cur.push({ id: it.data.id, assignmentId: it.data.id, lat: it.data.place.lat, lng: it.data.place.lng, isPlace: true, leg_transport_mode: it.data.leg_transport_mode ?? null, incoming_leg_transport_mode: it.data.incoming_leg_transport_mode ?? null })
-          curHasPlace = true
-        } else if (it.type === 'transport') {
-          const r = it.data
-          const { from, to } = getTransportRouteEndpoints(r, dayId)
-          if (from || to) {
-            // Located transport: route to its departure point, break the run (the
-            // flight/train itself isn't driven), and let its arrival start the next.
-            // ...but only when you could have driven there from the stop before it. A
-            // long-haul departure airport that sorted in after the day's local stops is
-            // not the end of a drive, and pairing them produces a phantom connector with
-            // an ocean-crossing distance (#2133).
-            const prev = cur[cur.length - 1]
-            if (from && (!prev || withinDriveRange(prev, from))) cur.push({ id: r.id, lat: from.lat, lng: from.lng, isPlace: false })
-            if (cur.length >= 2 && curHasPlace) runs.push(cur)
-            cur = []
-            curHasPlace = false
-            if (to) cur.push({ id: r.id, lat: to.lat, lng: to.lng, isPlace: false })
-          } else if (cur.length > 0 && !(r.type === 'car' && getSpanPhase(r, dayId) === 'middle') && !hidesOnMiddleDay(r, dayId)) {
-            // No location: ignore for routing, but attribute the through-leg to the
-            // booking so its distance/duration shows under it (purely cosmetic).
-            // Not for a car rental's middle days or a multi-day parking's though:
-            // those rows aren't rendered in the timeline, so re-keying would drop
-            // the leg entirely (#1504).
-            cur[cur.length - 1] = { ...cur[cur.length - 1], id: r.id }
-          }
-        }
-      }
-      if (cur.length >= 2 && curHasPlace) runs.push(cur)
-
-      // Hotel bookend legs: the drive from the day's accommodation to the first located
-      // waypoint of the day (morning) and from the last one back to it (evening). Only when
-      // the "optimize from accommodation" setting is on and the day has a hotel.
-      const day = days.find(d => d.id === dayId)
-      const bookends = day && optimizeFromAccommodation !== false
-        ? getDayBookendHotels(day, days, accommodations)
-        : null
-      const startHotel = bookends?.morning
-      const endHotel = bookends?.evening
-      // Waypoints include transport endpoints (a car return, a taxi/train arrival), so the hotel
-      // legs connect even when the day starts or ends with a booking rather than a place. Track
-      // whether each is a place and its time so the bookend decision can drop a leg that isn't
-      // real: a check-in hotel never drove to a departure airport (#1321), and a place timed before
-      // check-in / after check-out means you weren't at the hotel then (#1465).
-      // A carrier endpoint (flight/train/ferry/cruise/coach — not a hire car you keep
-      // driving) also records WHICH end it is, so the hotel leg can be dropped when it
-      // is one you flew out of or landed at rather than drove between (#2133).
-      const wayPts: { lat: number; lng: number; isPlace: boolean; time: string | null; carrierEdge?: CarrierEdge; leg_transport_mode?: string | null; incoming_leg_transport_mode?: string | null; id?: number }[] = []
-      for (const it of merged) {
-        if (it.type === 'place' && it.data.route_excluded) continue
-        const tour = it.type === 'place' ? projected.get(it.data.id) : undefined
-        if (tour?.kind === 'tour') {
-          if (tour.start) wayPts.push({ ...tour.start, isPlace: true, time: it.data.place?.place_time ?? null, id: it.data.id, incoming_leg_transport_mode: it.data.incoming_leg_transport_mode ?? null })
-          if (tour.end) wayPts.push({ ...tour.end, isPlace: true, time: it.data.place?.place_time ?? null, id: it.data.id, leg_transport_mode: it.data.leg_transport_mode ?? null })
-          continue
-        }
-        if (it.type === 'place' && it.data.place?.lat && it.data.place?.lng) {
-          wayPts.push({ lat: it.data.place.lat, lng: it.data.place.lng, isPlace: true, time: it.data.place?.place_time ?? null, leg_transport_mode: it.data.leg_transport_mode ?? null, incoming_leg_transport_mode: it.data.incoming_leg_transport_mode ?? null, id: it.data.id })
-        } else if (it.type === 'transport') {
-          const { from, to } = getTransportRouteEndpoints(it.data, dayId)
-          const carrier = isCarrierTransport(it.data)
-          if (from) wayPts.push({ lat: from.lat, lng: from.lng, isPlace: false, time: null, carrierEdge: carrier ? 'departure' : null })
-          if (to) wayPts.push({ lat: to.lat, lng: to.lng, isPlace: false, time: null, carrierEdge: carrier ? 'arrival' : null })
-        }
-      }
-      const firstWay = wayPts[0]
-      const lastWay = wayPts[wayPts.length - 1]
-      const hasRouteWaypoint = (item: typeof merged[number]) => {
-        if (item.type === 'place') {
-          if (item.data.route_excluded) return false
-          const tour = projected.get(item.data.id)
-          if (tour?.kind === 'tour') return !!tour.start || !!tour.end
-          return !!item.data.place?.lat && !!item.data.place?.lng
-        }
-        if (item.type === 'transport') {
-          const { from, to } = getTransportRouteEndpoints(item.data, dayId)
-          return !!from || !!to
-        }
-        return false
-      }
-      const reachable = (h: { place_lat?: number | null; place_lng?: number | null } | undefined, w: typeof firstWay) =>
-        !h || !w || w.isPlace || h.place_lat == null || h.place_lng == null
-        || withinDriveRange({ lat: h.place_lat, lng: h.place_lng }, w)
-      // Same carrier evidence the map route uses (#2157): with a located carrier
-      // endpoint on the day, the no-time default must not open a hotel leg.
-      const dayHasCarrier = wayPts.some(w => w.carrierEdge != null)
-      const firstItem = merged.find(hasRouteWaypoint)
-      const firstTour = firstItem?.type === 'place' ? projected.get(firstItem.data.id) : undefined
-      const wantTop = !(firstTour?.kind === 'tour' && !firstTour.start) && !!(startHotel && firstWay && bookends && day && shouldDrawMorningLeg(bookends, day, firstWay, dayHasCarrier)) && reachable(startHotel, firstWay)
-      const lastItem = [...merged].reverse().find(hasRouteWaypoint)
-      const lastTour = lastItem?.type === 'place' ? projected.get(lastItem.data.id) : undefined
-      const wantBottom = !(lastTour?.kind === 'tour' && !lastTour.end) && !!(endHotel && lastWay && bookends && day && shouldDrawEveningLeg(bookends, day, lastWay, dayHasCarrier)) && reachable(endHotel, lastWay)
-      return { runs, startHotel, endHotel, firstWay, lastWay, wantTop, wantBottom }
-    }
-
-    const controller = new AbortController()
-    legsAbortRef.current = controller
-    void (async () => {
-      const legsByDay: Record<number, Record<number, RouteSegment>> = {}
-      const hotelByDay: Record<number, { top?: { seg: RouteSegment; name: string; targetId?: number }; bottom?: { seg: RouteSegment; name: string; targetId?: number } }> = {}
-
-      // One cached OSRM/plugin call per leg, through the road trip's vias (#2580); shares RouteCalculator's cache.
-      // tripId/dayId ride along for plugin route profiles (the server access-checks them).
-      // Resolve a leg's mode (#1281): an explicit per-segment override wins, then
-      // the day's saved default, then the live picker value. Sticky by design — the
-      // day default never touches a leg that carries its own mode.
-      const dayDefaultMode = (dayId: number): string =>
-        days.find(d => d.id === dayId)?.default_transport_mode || routeProfile
-
-      const viaLookup = dayViaLookup(assignments, roadtripViasByDay)
-      const legBetween = (a: LegEnd, b: LegEnd, dayId: number, mode: string) =>
-        routeLeg(a, b, viaLookup, { signal: controller.signal, profile: mode, tripId, dayId }, distanceUnit)
-
-      // Collect every leg of every day first, then fetch them a few at a time.
-      // Each result is stored under its own key, so nothing here depends on the
-      // order they come back in — which is what lets them overlap at all.
-      const tasks: (() => Promise<void>)[] = []
-
-      for (const dayId of routeDayIds) {
-        const { runs, startHotel, endHotel, firstWay, lastWay, wantTop, wantBottom } = planDay(dayId)
-        const dfMode = dayDefaultMode(dayId)
-        const dayLegs: Record<number, RouteSegment> = {}
-        legsByDay[dayId] = dayLegs
-        for (const run of runs) {
-          // One routing call per LEG, each with its own resolved mode, so a day can
-          // mix walking/driving/plugin legs. RouteCalculator's cache is keyed per
-          // profile+coords, so per-leg calls stay cheap (a single-mode day reuses
-          // the same entries) and each leg is tagged with the mode it was drawn in.
-          for (let i = 0; i < run.length - 1; i++) {
-            const from = run[i]
-            const to = run[i + 1]
-            // A booking whose station is the stop itself leaves a leg that goes nowhere, as on the phone (CW-08).
-            if ((!from.isPlace || !to.isPlace) && from.lat === to.lat && from.lng === to.lng) continue
-            const mode = resolveLegMode(from, to, dfMode)
-            tasks.push(async () => {
-              const seg = await legBetween(from, to, dayId, mode)
-              if (seg) dayLegs[from.id] = seg
-            })
-          }
-        }
-        const hotel: { top?: { seg: RouteSegment; name: string; targetId?: number }; bottom?: { seg: RouteSegment; name: string; targetId?: number } } = {}
-        hotelByDay[dayId] = hotel
-        if (wantTop) {
-          const mode = resolveLegMode({ isPlace: false }, firstWay!, dfMode)
-          tasks.push(async () => {
-            const seg = await legBetween({ lat: startHotel!.place_lat as number, lng: startHotel!.place_lng as number }, { lat: firstWay!.lat, lng: firstWay!.lng }, dayId, mode)
-            if (seg) hotel.top = { seg, name: hotelName(startHotel!), targetId: firstWay!.isPlace ? firstWay!.id : undefined }
-          })
-        }
-        if (wantBottom) {
-          const mode = resolveLegMode(lastWay!, { isPlace: false }, dfMode)
-          tasks.push(async () => {
-            const seg = await legBetween({ lat: lastWay!.lat, lng: lastWay!.lng }, { lat: endHotel!.place_lat as number, lng: endHotel!.place_lng as number }, dayId, mode)
-            if (seg) hotel.bottom = { seg, name: hotelName(endHotel!), targetId: lastWay!.isPlace ? lastWay!.id : undefined }
-          })
-        }
-      }
-
-      // Small pool on purpose: a week of days is dozens of legs and the routing
-      // host is often a shared OSRM.
-      let nextTask = 0
-      const runTasks = async () => {
-        while (nextTask < tasks.length && !controller.signal.aborted) await tasks[nextTask++]()
-      }
-      await Promise.all(Array.from({ length: Math.min(6, tasks.length) }, runTasks))
-
-      if (controller.signal.aborted) return
-      // Days that ended up without a single leg were never in the map before.
-      for (const dayId of Object.keys(legsByDay).map(Number)) {
-        if (!Object.keys(legsByDay[dayId]).length) delete legsByDay[dayId]
-      }
-      for (const dayId of Object.keys(hotelByDay).map(Number)) {
-        if (!hotelByDay[dayId].top && !hotelByDay[dayId].bottom) delete hotelByDay[dayId]
-      }
-      setRouteLegs(legsByDay)
-      setHotelLegs(hotelByDay)
-    })()
-    // routeDayIds is memoized from the same inputs as routeDayKey below, so keying the
-    // effect on the string is equivalent while staying stable across unrelated renders.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [routeDayKey, routeProfile, mergedItemsMap, accommodations, days, optimizeFromAccommodation, distanceUnit, toursEnabled, places, roadtripViasByDay, props.tourStageStops])
+  const { routeLegs, hotelLegs } = useDayPlanLegs({
+    tripId, routeDayIds, routeDayKey, mergedItemsMap, assignments, days, places, accommodations,
+    roadtripViasByDay, tourStageStops: props.tourStageStops, toursEnabled, optimizeFromAccommodation,
+    distanceUnit, routeProfile, onMyPlan,
+  })
 
   const openAddNote = (dayId, e) => {
     e?.stopPropagation()
@@ -1124,6 +891,7 @@ function useDayPlanSidebar(props: DayPlanSidebarProps) {
     expandedDays,
     setExpandedDays,
     routeLegs,
+    onMyPlan,
     hotelLegs,
     draggingId,
     setDraggingId,
@@ -1293,6 +1061,7 @@ const DayPlanSidebar = React.memo(function DayPlanSidebar(props: DayPlanSidebarP
     expandedDays,
     setExpandedDays,
     routeLegs,
+    onMyPlan,
     hotelLegs,
     draggingId,
     setDraggingId,
@@ -1947,7 +1716,8 @@ const DayPlanSidebar = React.memo(function DayPlanSidebar(props: DayPlanSidebarP
                               background: isLocked ? LOCKED_ROW : isPlaceSelected ? 'var(--bg-selected)' : undefined,
                               borderTop: showDropLine ? '2px solid var(--text-primary)' : undefined,
                               transition: 'background 0.15s',
-                              opacity: isDraggingThis ? 0.4 : 1,
+                              // Somebody else's stop (#2150); the chips below say whose.
+                              opacity: isDraggingThis ? 0.4 : onMyPlan(assignment) ? 1 : OFF_PLAN_ROW,
                             }}
                           >
                             {canEditDays && !dragDisabled && <div className="dp-grip flex flex-none cursor-grab items-center text-content-faint opacity-0 transition-opacity group-hover:opacity-100 [@media(hover:none)]:opacity-40">
@@ -2256,7 +2026,8 @@ const DayPlanSidebar = React.memo(function DayPlanSidebar(props: DayPlanSidebarP
                               background: tintOf(color, 7),
                               cursor: (onOpenBooking || transitMeta || (canEditDays && onEditTransport)) ? 'pointer' : 'default', userSelect: 'none',
                               transition: 'background 0.1s',
-                              opacity: draggingId === res.id ? 0.4 : spanPhase === 'middle' ? 0.65 : 1,
+                              // Somebody else's booking (#2150), on the day but not on this journey.
+                              opacity: draggingId === res.id ? 0.4 : spanPhase === 'middle' ? 0.65 : onMyPlan(res) ? 1 : OFF_PLAN_ROW,
                             }}
                           >
                             {gripsShown && (spanPhase !== 'middle' && !res.__leg ? (

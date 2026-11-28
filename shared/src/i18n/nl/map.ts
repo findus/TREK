@@ -53,5 +53,8 @@ const map: TranslationStrings = {
   'map.offlineBasemap': 'Offline kaart',
   'map.offlineShowStored': 'Offline kaart tonen',
   'map.templateClassic': 'Kaartsjabloon in klassiek 2D',
+  'map.routeLens.label': 'Wiens route wordt getekend',
+  'map.routeLens.everyone': 'Iedereen samen',
+  'map.routeLens.following': 'Route van {name}',
 };
 export default map;

@@ -24,7 +24,7 @@
     "client/src/components/Admin/storage/storageModel.ts": 1,
     "client/src/components/Admin/storage/useStorageAdmin.ts": 1,
     "client/src/components/Budget/BudgetPanel.constants.ts": 1,
-    "client/src/components/Budget/BudgetPanel.helpers.ts": 5,
+    "client/src/components/Budget/BudgetPanel.helpers.ts": 4,
     "client/src/components/Collab/useChatImages.ts": 2,
     "client/src/components/Files/docsync/useConnectForm.ts": 2,
     "client/src/components/Journey/journeyPhotoLayer.ts": 1,

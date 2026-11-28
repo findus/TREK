@@ -54,5 +54,8 @@ const map: TranslationStrings = {
   'map.offlineBasemap': 'Mapa offline',
   'map.offlineShowStored': 'Mostrar mapa offline',
   'map.templateClassic': 'Modelo de mapa no 2D clássico',
+  'map.routeLens.label': 'De quem é a rota exibida',
+  'map.routeLens.everyone': 'Todos juntos',
+  'map.routeLens.following': 'Rota de {name}',
 };
 export default map;

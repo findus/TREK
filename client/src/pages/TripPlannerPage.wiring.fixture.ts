@@ -254,6 +254,7 @@ function dialogState(): HookState {
     routeProfile: 'driving',
     setRouteProfile: vi.fn(),
     routeVias: [],
+    ghostRoutes: { lines: [], colors: [] },
     fitKey: 0,
     setFitKey: vi.fn(),
     mobileSidebarOpen: null,

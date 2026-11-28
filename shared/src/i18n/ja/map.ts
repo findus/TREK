@@ -50,5 +50,8 @@ const map: TranslationStrings = {
   'map.offlineBasemap': 'オフライン地図',
   'map.offlineShowStored': 'オフライン地図を表示',
   'map.templateClassic': '地図テンプレートをクラシック 2D で表示',
+  'map.routeLens.label': '表示するルートの対象',
+  'map.routeLens.everyone': '全員まとめて',
+  'map.routeLens.following': '{name} のルート',
 };
 export default map;

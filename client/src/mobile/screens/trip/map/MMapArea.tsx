@@ -7,6 +7,8 @@ import { PlaceNamesPill } from '../../../../components/Map/PlaceNamesPill'
 import { TripListsPill } from '../../../../components/Collections/TripListsPill'
 import { useTripLists } from '../../../../components/Collections/useTripLists'
 import { useTranslation } from '../../../../i18n'
+import { RouteLensControl } from '../../../../components/Map/RouteLens'
+import { withGhostRoutes } from '../../../../components/Map/ghostRoutes'
 import { DawarichTrailPill } from '../../../../components/Map/DawarichTrailPill'
 import PoiCategoryPill from '../../../../components/Map/PoiCategoryPill'
 import { usePoiExplore } from '../../../../components/Map/usePoiExplore'
@@ -220,6 +222,14 @@ export default function MMapArea({ planner, shell }: MMapAreaProps) {
     () => onStage ? stageMapData(planner.roadtripRoutes, stage, !!dayColorsOn) : null,
     [onStage, planner.roadtripRoutes, stage, dayColorsOn],
   )
+  // Where everyone else goes while the map follows one person (#2150), under the day's
+  // own line. Empty unless a route lens is picked, and never on the road trip stage or
+  // in the overview: those draw a whole trip, not one person's day.
+  const dayLines = withGhostRoutes(planner.route, undefined, planner.routeWalking, planner.ghostRoutes)
+  // Only while the overview is on: off, there is no whole-trip route to lay them beside.
+  const overviewLines = planner.overviewActive
+    ? withGhostRoutes(planner.tripOverview.lines, planner.tripOverview.lineColors, undefined, planner.ghostRoutes)
+    : null
   // The arcs the stage draws: its own rides and what was switched on for its day. The
   // all-days view keeps every ride of the drive.
   const stageConnections = useMemo(() => {
@@ -409,9 +419,9 @@ export default function MMapArea({ planner, shell }: MMapAreaProps) {
         dawarichTrack={planner.dawarichTrail.track}
         places={stageMap ? stagePlaces : planner.mapPlaces}
         dayPlaces={onStage ? undefined : planner.dayPlaces}
-        route={stageMap ? stageMap.lines : planner.overviewActive ? planner.tripOverview.lines : planner.route}
-        routeColors={stageMap ? stageMap.lineColors : planner.overviewActive ? planner.tripOverview.lineColors : undefined}
-        routeWalking={stageMap || planner.overviewActive ? undefined : planner.routeWalking}
+        route={stageMap ? stageMap.lines : planner.overviewActive ? (overviewLines?.route ?? null) : dayLines.route}
+        routeColors={stageMap ? stageMap.lineColors : planner.overviewActive ? (overviewLines?.colors ?? null) : dayLines.colors}
+        routeWalking={stageMap || planner.overviewActive ? undefined : dayLines.walking}
         accessLines={stageMap ? stageMap.accessLines : undefined}
         // A hit somebody tapped in the search sheet, a stop shown from its sheet, or the
         // stations the fuel search is offering take the camera while their day is on
@@ -554,6 +564,9 @@ export default function MMapArea({ planner, shell }: MMapAreaProps) {
           )}
           <TripListsPill lists={lists} t={t} />
           <PlaceNamesPill />
+          {/* Whose route is drawn (#2150). Only on a trip where somebody was given their
+              own part of it; the road trip plans its own drive and takes no lens. */}
+          {!planner.roadtripActive && <RouteLensControl tripId={planner.tripId} />}
         </div>
       )}
     </div>

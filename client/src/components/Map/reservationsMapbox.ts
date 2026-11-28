@@ -14,6 +14,10 @@ import { cleanEndpointName } from './reservationName'
 import { hopIsVisible, labelFloorPx } from '../../utils/reservationRoutes'
 import { escapeHtml } from '@trek/shared'
 import { TRANSPORT_COLOR, TRANSPORT_META, transportHop, type TransportHop, type TransportType } from './transportHops'
+import { GHOST_BOOKING_DIM } from './ghostRoutes'
+import { routeLensViewNow, useRouteLensStore } from '../../store/routeLensStore'
+import { useTripStore } from '../../store/tripStore'
+import { bookingsNotFor } from '../../utils/planScope'
 import type { Reservation } from '../../types'
 
 export const RESERVATION_SOURCE_ID = 'trek-reservations'
@@ -47,6 +51,13 @@ function endpointMarkerHtml(type: TransportType, label: string | null): string {
   "><span style="display:inline-flex;align-items:center;">${svg}</span>${labelHtml}</div>`
 }
 
+/**
+ * The factor every opacity of a booking is multiplied by: full strength normally, a
+ * third of it for a journey somebody else travels (#2150). Data-driven rather than two
+ * layers, so a booking that becomes (or stops being) a ghost only re-reads its feature.
+ */
+const dimExpr = () => ['case', ['==', ['get', 'ghost'], true], GHOST_BOOKING_DIM, 1]
+
 // ── overlay manager ──────────────────────────────────────────────────────
 export interface ReservationOverlayOptions {
   showConnections: boolean
@@ -55,6 +66,17 @@ export interface ReservationOverlayOptions {
   showStats: boolean
   showEndpointLabels: boolean
   onEndpointClick?: (reservationId: number) => void
+}
+
+/**
+ * The bookings somebody else travels (#2150), read where the overlay draws rather than
+ * handed down: this is a map layer, not a component, and the question is the same one
+ * the Leaflet overlay asks with `useGhostBookingIds`.
+ */
+function ghostBookingIdsNow(): number[] {
+  const trip = useTripStore.getState()
+  const { focus, everyone } = routeLensViewNow(trip.trip?.id ?? null)
+  return focus == null || everyone ? [] : bookingsNotFor(trip.reservations || [], focus)
 }
 
 type GlMarker = {
@@ -75,6 +97,9 @@ export class ReservationMapboxOverlay {
   private endpointMarkers: GlMarker[] = []
   private rerender: () => void
   private destroyed = false
+  /** The lens is read here, not passed in, so a change to it redraws the overlay. */
+  private unfollowLens: () => void
+  private ghostIds: number[] = []
 
   constructor(map: mapboxgl.Map, opts: ReservationOverlayOptions, MarkerCtor: MarkerConstructor) {
     this.map = map
@@ -84,6 +109,7 @@ export class ReservationMapboxOverlay {
     this.setupLayer()
     map.on('zoomend', this.rerender)
     map.on('moveend', this.rerender)
+    this.unfollowLens = useRouteLensStore.subscribe(this.rerender)
   }
 
   update(reservations: Reservation[], opts: ReservationOverlayOptions, roadRoutes?: Map<number, [number, number][]>) {
@@ -95,6 +121,7 @@ export class ReservationMapboxOverlay {
 
   destroy() {
     this.destroyed = true
+    this.unfollowLens()
     this.map.off('zoomend', this.rerender)
     this.map.off('moveend', this.rerender)
     this.endpointMarkers.forEach(m => m.remove())
@@ -121,7 +148,10 @@ export class ReservationMapboxOverlay {
       id: TRANSIT_CASING_LAYER_ID,
       type: 'line',
       source: RESERVATION_SOURCE_ID,
-      filter: ['all', ['==', ['get', 'transitPath'], true], ['!=', ['get', 'walk'], true]] as any,
+      // A ghosted journey is left out of the casing rather than faded with it: at a third
+      // of its strength the 6px white band under a 3.5px line is most of what would be
+      // left of it, and a ghost should read as one thin line (#2150).
+      filter: ['all', ['==', ['get', 'transitPath'], true], ['!=', ['get', 'walk'], true], ['!=', ['get', 'ghost'], true]] as any,
       paint: { 'line-color': '#ffffff', 'line-width': 6, 'line-opacity': 0.85 },
       layout: { 'line-cap': 'round', 'line-join': 'round' },
     })
@@ -132,8 +162,12 @@ export class ReservationMapboxOverlay {
       paint: {
         'line-color': ['coalesce', ['get', 'color'], TRANSPORT_COLOR] as any,
         'line-width': ['case', ['==', ['get', 'transitPath'], true], ['case', ['==', ['get', 'walk'], true], 3, 3.5], 2.5] as any,
-        // Confirmed = solid + 0.75; pending = dashed + 0.55; walks always dotted.
-        'line-opacity': ['case', ['==', ['get', 'transitPath'], true], 0.95, ['case', ['==', ['get', 'status'], 'confirmed'], 0.75, 0.55]] as any,
+        // Confirmed = solid + 0.75; pending = dashed + 0.55; walks always dotted. A
+        // booking somebody else travels keeps all of that at a third of the strength.
+        'line-opacity': ['*',
+          ['case', ['==', ['get', 'transitPath'], true], 0.95, ['case', ['==', ['get', 'status'], 'confirmed'], 0.75, 0.55]],
+          dimExpr(),
+        ] as any,
         'line-dasharray': ['case', ['==', ['get', 'walk'], true], ['literal', [0.1, 2.5]], ['case', ['==', ['get', 'status'], 'confirmed'], ['literal', [1, 0]], ['literal', [3, 3]]]] as any,
       },
       layout: { 'line-cap': 'round', 'line-join': 'round' },
@@ -146,9 +180,16 @@ export class ReservationMapboxOverlay {
     return road && road.length >= 2 ? [road] : item.arcs
   }
 
+  /** Whether this booking is somebody else's journey, drawn faint (#2150). */
+  private isGhost(reservationId: number): boolean {
+    return this.ghostIds.includes(reservationId)
+  }
+
   private render() {
     const map = this.map
     if (!this.map.getSource(RESERVATION_SOURCE_ID)) return
+    // Re-read on every draw: a lens change arrives through the store, not through props.
+    this.ghostIds = ghostBookingIdsNow()
 
     const show = this.opts.showConnections
 
@@ -195,6 +236,7 @@ export class ReservationMapboxOverlay {
             status: item.res.status ?? 'pending',
             transitPath: true,
             walk: seg.walk,
+            ghost: this.isGhost(item.res.id),
             color: seg.walk ? '#64748b' : (seg.color || '#7c3aed'),
           },
           geometry: {
@@ -212,6 +254,7 @@ export class ReservationMapboxOverlay {
           status: item.res.status ?? 'pending',
           transitPath: false,
           walk: false,
+          ghost: this.isGhost(item.res.id),
           color: null as string | null,
         },
         geometry: {
@@ -236,6 +279,8 @@ export class ReservationMapboxOverlay {
           const inner = el.firstElementChild as HTMLElement | null
           const node = inner ?? el
           node.title = ep.name || ''
+          // The badge fades with its line, so a ghosted journey dims as one thing.
+          if (this.isGhost(item.res.id)) node.style.opacity = String(GHOST_BOOKING_DIM)
           if (this.opts.onEndpointClick) {
             node.addEventListener('click', (ev) => {
               ev.stopPropagation()

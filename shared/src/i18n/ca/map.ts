@@ -52,5 +52,8 @@ const map: TranslationStrings = {
   'map.offlineBasemap': 'Mapa fora de línia',
   'map.offlineShowStored': 'Mostra el mapa fora de línia',
   'map.templateClassic': 'Plantilla del mapa en 2D clàssic',
+  'map.routeLens.label': 'De qui es dibuixa la ruta',
+  'map.routeLens.everyone': 'Tothom junt',
+  'map.routeLens.following': 'Ruta de {name}',
 };
 export default map;

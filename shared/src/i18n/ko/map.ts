@@ -49,5 +49,8 @@ const map: TranslationStrings = {
   'map.offlineBasemap': '오프라인 지도',
   'map.offlineShowStored': '오프라인 지도 보기',
   'map.templateClassic': '지도 템플릿을 클래식 2D로 표시',
+  'map.routeLens.label': '누구의 경로를 표시할지',
+  'map.routeLens.everyone': '모두 함께',
+  'map.routeLens.following': '{name}의 경로',
 };
 export default map;

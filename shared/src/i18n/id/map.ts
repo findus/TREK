@@ -50,5 +50,8 @@ const map: TranslationStrings = {
   'map.offlineBasemap': 'Peta offline',
   'map.offlineShowStored': 'Tampilkan peta offline',
   'map.templateClassic': 'Template peta dalam 2D klasik',
+  'map.routeLens.label': 'Rute siapa yang digambar',
+  'map.routeLens.everyone': 'Semua orang bersama',
+  'map.routeLens.following': 'Rute {name}',
 };
 export default map;

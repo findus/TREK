@@ -19,6 +19,7 @@ import { useAddonStore } from '../../store/addonStore'
 import { useResizablePanels } from '../../hooks/useResizablePanels'
 import { useTripWebSocket } from '../../hooks/useTripWebSocket'
 import { useRouteCalculation } from '../../hooks/useRouteCalculation'
+import { useGhostRoutes } from '../../components/Map/useGhostRoutes'
 import { useTripRouteOverview } from '../../components/Map/useTripRouteOverview'
 import { tourStageStopsByPlace } from '../../components/Map/dayTourProjection'
 import { useDayClear } from './useDayClear'
@@ -524,6 +525,14 @@ export function useTripPlanner() {
   // MDT-02: where the stages of the multi-day tours run, so a day holding one routes to and draws that stage.
   const tourStageStops = useMemo(() => tourStageStopsByPlace(tours), [tours])
   const { route, routeWalking, routeSegments, routeVias, routeInfo, setRoute, setRouteInfo, updateRouteForDay } = useRouteCalculation({ assignments: assistantView.assignments, roadtripVias: roadtripVias.byDay, tourStageStops }, selectedDayId, routeShown, routeProfile, tripAccommodations)
+  const ghostInputs = useMemo(() => ({ roadtripVias: roadtripVias.byDay, tourStageStops }), [roadtripVias.byDay, tourStageStops])
+  // Where everyone else is while the map follows one person (#2150), over the day on
+  // screen or the whole trip when the overview is open — the lines have to cover
+  // whatever the map is drawing, or the others vanish the moment it is switched on.
+  const ghostRoutes = useGhostRoutes({
+    dayId: selectedDayId, wholeTrip: overviewActive, routesShown: routeShown || overviewActive,
+    profile: routeProfile, accommodations: tripAccommodations, ...ghostInputs,
+  })
   const overviewVias = useMemo(() => ({ storedAssignments, viasByDay: roadtripVias.byDay }), [storedAssignments, roadtripVias.byDay])
   const tripOverview = useTripRouteOverview(tripId, days, assignments, reservations, tripAccommodations, routeProfile, overviewActive, places, overviewVias, tourStageStops)
 
@@ -837,7 +846,7 @@ export function useTripPlanner() {
     visibleConnections, roadtripConnections, toggleConnection, allConnectionsShown, toggleAllConnections, mapTransportDetail, setMapTransportDetail,
     isMobile, isTouch,
     expandedDayIds, setExpandedDayIds, mapPlaces,
-    route, routeWalking, routeSegments, routeInfo, setRoute, setRouteInfo, updateRouteForDay,
+    route, routeWalking, routeSegments, routeInfo, setRoute, setRouteInfo, updateRouteForDay, ghostRoutes,
     handleSelectDay, handlePlaceClick, handleMarkerClick, handleMapClick, handleMapContextMenu, openAddPlaceFromPoi, handlePoiClick,
     handleSavePlace, openPlaceEditor, handleDeletePlace, confirmDeletePlace, confirmDeletePlaces, confirmChangeCategory,
     handleDeleteTour,

@@ -51,5 +51,8 @@ const map: TranslationStrings = {
   'map.offlineBasemap': 'Offline térkép',
   'map.offlineShowStored': 'Offline térkép megjelenítése',
   'map.templateClassic': 'Térkép sablon klasszikus 2D-ben',
+  'map.routeLens.label': 'Kinek az útvonala látszik',
+  'map.routeLens.everyone': 'Mindenki együtt',
+  'map.routeLens.following': '{name} útvonala',
 };
 export default map;

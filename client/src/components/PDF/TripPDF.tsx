@@ -16,7 +16,8 @@ import { planCosts } from '../Planner/planCosts'
 import { routeDistanceLabel } from '../Map/tripRouteLabels'
 import { drawTripRoute, type TripPdfRouteOptions } from './tripPdfRoute'
 import { fetchExchangeRates } from '../../hooks/useExchangeRates'
-import { onlyMyPlan, planAssignments } from './pdfScope'
+import { planAssignments } from './pdfScope'
+import { planForPerson, staysForPerson } from '../../utils/planScope'
 import { createPdfMarkdown } from './pdfMarkdown'
 import { STRIP_PX, bakePdfCover, shrinkPdfImages } from './pdfImages'
 import { absUrl, escHtml, hexColour, longDateRange, safeImg, shortDate } from './tripPdfHtml'
@@ -116,7 +117,7 @@ function staysForDay(day: Day, days: Day[], stays: Accommodation[]): Accommodati
 // (and fetchPlacePhotos) relies on it being an object.
 export async function downloadTripPDF({ trip, days, places, assignments: allStored = {}, categories, dayNotes, reservations: allReservations = [], t: _t, locale: _locale, timeFormat: _timeFormat, distanceUnit: _distanceUnit, showServiceStops = true, budgetItems, costsEnabled, toursEnabled: toursOn, onlyUserId, route, signal }: downloadTripPDFProps) {
   const { assignments: stored, reservations } = onlyUserId != null
-    ? onlyMyPlan(allStored, allReservations, onlyUserId)
+    ? planForPerson(allStored, allReservations, onlyUserId)
     : { assignments: allStored, reservations: allReservations }
   const assignments = planAssignments(stored, showServiceStops)
   const switches = {
@@ -146,6 +147,11 @@ export async function downloadTripPDF({ trip, days, places, assignments: allStor
   // here so every reader below gets the list itself — passing the envelope on is what
   // cost the route map its hotel legs, and silently (#1736).
   const accommodationList: Accommodation[] = Array.isArray(accommodations?.accommodations) ? accommodations.accommodations : []
+  // The route of one person's plan is bookended by the rooms THAT person sleeps in
+  // (#2150): a stay whose booking names somebody else is not where their day starts or
+  // ends. Read off the unscoped bookings, since the booking itself is already out of
+  // `reservations` by then. The document's own stay list is deliberately left whole.
+  const routeStays = onlyUserId != null ? staysForPerson(accommodationList, allReservations, onlyUserId) : accommodationList
 
   // Sections contributed by pdfSectionProvider plugins — server-normalized plain
   // text (counts + lengths capped), appended after the days. Fail-safe: an error
@@ -162,7 +168,7 @@ export async function downloadTripPDF({ trip, days, places, assignments: allStor
     assignments,
     storedAssignments: allStored,
     reservations,
-    accommodations: accommodationList,
+    accommodations: routeStays,
     optimizeFromAccommodation: useSettingsStore.getState().settings.optimize_from_accommodation,
     toursEnabled,
     places,

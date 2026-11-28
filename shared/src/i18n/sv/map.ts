@@ -51,5 +51,8 @@ const map: TranslationStrings = {
   'map.offlineBasemap': 'Offlinekarta',
   'map.offlineShowStored': 'Visa offlinekarta',
   'map.templateClassic': 'Kartmall i klassisk 2D',
+  'map.routeLens.label': 'Vems rutt som visas',
+  'map.routeLens.everyone': 'Alla tillsammans',
+  'map.routeLens.following': 'Rutt för {name}',
 };
 export default map;

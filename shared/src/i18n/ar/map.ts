@@ -59,5 +59,8 @@ const map: TranslationStrings = {
   'map.offlineBasemap': 'خريطة دون اتصال',
   'map.offlineShowStored': 'عرض الخريطة دون اتصال',
   'map.templateClassic': 'قالب الخريطة بعرض ثنائي الأبعاد كلاسيكي',
+  'map.routeLens.label': 'مسار مَن يُرسم',
+  'map.routeLens.everyone': 'الجميع معًا',
+  'map.routeLens.following': 'مسار {name}',
 };
 export default map;

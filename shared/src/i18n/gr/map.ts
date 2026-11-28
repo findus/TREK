@@ -53,5 +53,8 @@ const map: TranslationStrings = {
   'map.offlineBasemap': 'Χάρτης εκτός σύνδεσης',
   'map.offlineShowStored': 'Εμφάνιση χάρτη εκτός σύνδεσης',
   'map.templateClassic': 'Πρότυπο χάρτη σε κλασικό 2D',
+  'map.routeLens.label': 'Ποιανού διαδρομή σχεδιάζεται',
+  'map.routeLens.everyone': 'Όλοι μαζί',
+  'map.routeLens.following': 'Διαδρομή του {name}',
 };
 export default map;

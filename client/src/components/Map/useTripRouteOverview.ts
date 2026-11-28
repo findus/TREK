@@ -4,8 +4,10 @@ import {
   assembleTripRoute, emptyAnswers, planTripRoute, routeTripLegs, summariseTripRoute,
   type TripRouteAnswers, type TripRouteSummary,
 } from './tripRouteGeometry'
+import { useRouteLensView } from '../../store/routeLensStore'
 import { useSettingsStore } from '../../store/settingsStore'
 import { useTripAddonEnabled } from '../../store/tripAddonsStore'
+import { planForPerson, staysForPerson } from '../../utils/planScope'
 import type { RoadtripVia } from '@trek/shared'
 import type { Accommodation, AssignmentsMap, Day, Place, Reservation } from '../../types'
 import type { TourStageStops } from './dayTourProjection'
@@ -70,11 +72,22 @@ export function useTripRouteOverview(
 
   const storedAssignments = vias?.storedAssignments
   const viasByDay = vias?.viasByDay
+  // The route lens (#2150): the whole trip drawn as one person travels it. The day
+  // builder is the same one either way — the lens only takes out the stops, bookings and
+  // stays that person is not on, so each day keeps the order it holds. `storedAssignments`
+  // stays the stored list: the road trip's vias are anchored against it.
+  const { focus: lensUserId } = useRouteLensView(tripId)
+  const lensed = useMemo(
+    () => (lensUserId == null
+      ? { assignments, reservations, stays: accommodations }
+      : { ...planForPerson(assignments, reservations, lensUserId), stays: staysForPerson(accommodations, reservations, lensUserId) }),
+    [assignments, reservations, accommodations, lensUserId],
+  )
   const plan = useMemo(
     () => (enabled
-      ? planTripRoute({ days, assignments, reservations, accommodations, optimizeFromAccommodation, toursEnabled, places, storedAssignments, viasByDay, tourStageStops }, profile)
+      ? planTripRoute({ days, assignments: lensed.assignments, reservations: lensed.reservations, accommodations: lensed.stays, optimizeFromAccommodation, toursEnabled, places, storedAssignments, viasByDay, tourStageStops }, profile)
       : []),
-    [enabled, days, assignments, reservations, accommodations, optimizeFromAccommodation, profile, toursEnabled, places, storedAssignments, viasByDay, tourStageStops],
+    [enabled, days, lensed, optimizeFromAccommodation, profile, toursEnabled, places, storedAssignments, viasByDay, tourStageStops],
   )
 
   // Only geometry and mode decide whether legs have to be fetched again: renaming a

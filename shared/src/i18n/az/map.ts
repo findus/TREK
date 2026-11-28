@@ -57,6 +57,9 @@ const map: TranslationStrings = {
   'map.offlineBasemap': 'Oflayn xəritə',
   'map.offlineShowStored': 'Oflayn xəritəni göstər',
   'map.templateClassic': 'Xəritə şablonu klassik 2D-də',
+  'map.routeLens.label': 'Kimin marşrutu göstərilir',
+  'map.routeLens.everyone': 'Hamı birlikdə',
+  'map.routeLens.following': '{name} marşrutu',
 };
 
 export default map;

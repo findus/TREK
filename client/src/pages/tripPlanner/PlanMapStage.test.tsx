@@ -42,6 +42,7 @@ function stageProps(overrides: Partial<Record<keyof PlanMapStageProps, unknown>>
     mapPlaces: ['day places'], dayPlaces: [], dayOrderMap: {}, mapTileUrl: 'tiles', fitKey: 1,
     mapLocked: false, toggleMapLocked: vi.fn(), mapFocusPoints: ['day focus'],
     route: ['day route'], routeWalking: ['walking'], routeSegments: ['day segments'], routeVias: ['day vias'], transitRoutesShown: true,
+    ghostRoutes: { lines: [], colors: [] },
     handleMarkerClick: vi.fn(), handleMapClick: vi.fn(), handleMapContextMenu: vi.fn(), handlePoiClick: vi.fn(),
     visibleConnections: ['day connections'], setMapTransportDetail: vi.fn(), openBookingDetail: vi.fn(),
     roadtripActive: false, roadtripMapPlaces: ['stops'], roadtripMapLines: ['drive'], roadtripLineColors: ['red'],

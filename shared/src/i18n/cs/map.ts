@@ -53,5 +53,8 @@ const map: TranslationStrings = {
   'map.offlineBasemap': 'Offline mapa',
   'map.offlineShowStored': 'Zobrazit offline mapu',
   'map.templateClassic': 'Šablona mapy v klasickém 2D',
+  'map.routeLens.label': 'Čí trasa se zobrazuje',
+  'map.routeLens.everyone': 'Všichni společně',
+  'map.routeLens.following': 'Trasa {name}',
 };
 export default map;

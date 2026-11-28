@@ -53,5 +53,8 @@ const map: TranslationStrings = {
   'map.offlineBasemap': 'Carte hors ligne',
   'map.offlineShowStored': 'Afficher la carte hors ligne',
   'map.templateClassic': 'Modèle de carte en 2D classique',
+  'map.routeLens.label': 'Quel itinéraire est affiché',
+  'map.routeLens.everyone': 'Tout le monde ensemble',
+  'map.routeLens.following': 'Itinéraire de {name}',
 };
 export default map;

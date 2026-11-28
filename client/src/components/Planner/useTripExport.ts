@@ -8,8 +8,8 @@ import type { AssignmentsMap, Category, Day, DayNote, Place, Reservation, Trip }
 import { importChunk } from '../../utils/chunkReload';
 import type { ViasByDay } from '../../utils/dayRouteVias';
 import { downloadBlob } from '../../utils/fileDownload';
+import { hasPersonalPlan } from '../../utils/planScope';
 import type { TourStageStops } from '../Map/dayTourProjection';
-import { hasPersonalPlan } from '../PDF/pdfScope';
 
 type Translate = (key: string, params?: Record<string, string | number>) => string;
 
